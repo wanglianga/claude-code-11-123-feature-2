@@ -2,6 +2,9 @@
 // - 回环：森林拾取火把后回到森林；山洞研读壁画后回到山洞；多处可返回森林
 // - 三路分支：森林场景恰有三个选择（拾火把 / 去山洞 / 去河岸）
 // - 从起点到主结局「点亮灯塔」的最短路线恰为 4 步，BFS 与 IDDFS 都应给出 4 步见证
+// - 修理台：目标钥匙可由 1 枚稀有徽章一步换得（配方 r_key_badge），
+//   也可用 2 枚普通碎片先熔片（r_fuse_shard）再制钥匙（r_key_fragment）共两步；
+//   r_split 与熔片互为逆操作，构成循环配方，用于验证完整背包去重。
 import type { StoryProject } from './types';
 
 export function createSampleStory(): StoryProject {
@@ -17,9 +20,50 @@ export function createSampleStory(): StoryProject {
     items: [
       { id: 'torch', name: '火把', max: 2 },
       { id: 'ration', name: '干粮', max: 3 },
+      { id: 'badge', name: '稀有徽章', max: 1, rare: true },
+      { id: 'shard', name: '普通碎片', max: 4 },
+      { id: 'fragment', name: '熔片', max: 1 },
+      { id: 'key', name: '钥匙', max: 2 },
     ],
     flags: [{ id: 'found_map', name: '看懂星图' }],
-    initialInventory: { torch: 1, ration: 1 },
+    recipes: [
+      {
+        id: 'r_key_badge',
+        order: 1,
+        instruction: '把稀有徽章嵌入修理台凹槽，一步压制成钥匙。',
+        ingredients: [{ item: 'badge', delta: 1 }],
+        outputs: [{ item: 'key', delta: 1 }],
+      },
+      {
+        id: 'r_fuse_shard',
+        order: 2,
+        instruction: '将两枚普通碎片放进熔炉，熔成一枚熔片。',
+        ingredients: [{ item: 'shard', delta: 2 }],
+        outputs: [{ item: 'fragment', delta: 1 }],
+      },
+      {
+        id: 'r_key_fragment',
+        order: 3,
+        instruction: '用熔片在修理台锻打出一把钥匙。',
+        ingredients: [{ item: 'fragment', delta: 1 }],
+        outputs: [{ item: 'key', delta: 1 }],
+      },
+      {
+        id: 'r_split',
+        order: 4,
+        instruction: '把熔片重新敲碎成两枚普通碎片（与熔片互为逆操作）。',
+        ingredients: [{ item: 'fragment', delta: 1 }],
+        outputs: [{ item: 'shard', delta: 2 }],
+      },
+    ],
+    initialInventory: {
+      torch: 1,
+      ration: 1,
+      badge: 1,
+      shard: 2,
+      fragment: 0,
+      key: 0,
+    },
     initialFlags: [],
     scenes: [
       {
@@ -36,6 +80,13 @@ export function createSampleStory(): StoryProject {
             condition: null,
             effects: { itemOps: [], setFlags: [], clearFlags: [] },
             target: 'forest',
+          },
+          {
+            id: 'c_to_workshop',
+            text: '去海边修理台看看',
+            condition: null,
+            effects: { itemOps: [], setFlags: [], clearFlags: [] },
+            target: 'workshop',
           },
         ],
       },
@@ -133,6 +184,30 @@ export function createSampleStory(): StoryProject {
         ],
       },
       {
+        id: 'workshop',
+        title: '海边修理台',
+        text: '修理台的台钳还沾着盐霜，墙上钉着几张手写配方。徽章、碎片、熔片在木盒里分类摆好——同一把钥匙，似乎不止一种造法。',
+        x: 380,
+        y: 480,
+        ending: false,
+        choices: [
+          {
+            id: 'c_open_vault',
+            text: '用钥匙打开海边储藏室的铁门',
+            condition: { kind: 'cmp', item: 'key', op: '>=', value: 1 },
+            effects: { itemOps: [], setFlags: [], clearFlags: [] },
+            target: 'ending_vault',
+          },
+          {
+            id: 'c_workshop_back',
+            text: '返回村口',
+            condition: null,
+            effects: { itemOps: [], setFlags: [], clearFlags: [] },
+            target: 'village',
+          },
+        ],
+      },
+      {
         id: 'lighthouse',
         title: '灯塔底座',
         text: '铁门虚掩。螺旋梯通向塔顶，底座的圆环上刻着与山洞星图相同的纹路。',
@@ -162,6 +237,15 @@ export function createSampleStory(): StoryProject {
         text: '透镜转动，光柱切开海雾。返航的渔船朝着光排队进港，村里的钟敲了九下。',
         x: 1340,
         y: 20,
+        ending: true,
+        choices: [],
+      },
+      {
+        id: 'ending_vault',
+        title: '结局 · 储藏室里的备用灯油',
+        text: '钥匙转动，铁门打开。里面整整齐齐码着备用灯油和一封航海日志——你造钥匙的办法，决定了徽章是否还留在口袋里。',
+        x: 700,
+        y: 620,
         ending: true,
         choices: [],
       },

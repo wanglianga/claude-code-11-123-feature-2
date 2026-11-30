@@ -83,6 +83,69 @@ export function validateProject(project: StoryProject): ValidationIssue[] {
     if (!knownFlags.has(f)) push(issues, 'error', 'UNKNOWN_FLAG', `初态引用了未声明标记：${f}`);
   }
 
+  // 修理台配方：有界整数原料/产物、未知引用、重复 id、永不可行的数量
+  const recipeIds = new Set<string>();
+  for (const recipe of project.recipes ?? []) {
+    if (!recipe.id || !recipe.id.trim()) {
+      push(issues, 'error', 'EMPTY_ID', '存在没有 id 的配方');
+      continue;
+    }
+    if (recipeIds.has(recipe.id)) {
+      push(issues, 'error', 'DUP_ID', `配方 id 重复：${recipe.id}`);
+    }
+    recipeIds.add(recipe.id);
+    if (!Number.isInteger(recipe.order)) {
+      push(issues, 'error', 'BAD_RECIPE_ORDER', `配方「${recipe.id}」的配方号必须是整数`);
+    }
+    if (!Array.isArray(recipe.ingredients) || !Array.isArray(recipe.outputs)) {
+      push(issues, 'error', 'BAD_RECIPE_SHAPE', `配方「${recipe.id}」缺少原料或产物数组`);
+      continue;
+    }
+    if (recipe.outputs.length === 0) {
+      push(issues, 'error', 'EMPTY_OUTPUT', `配方「${recipe.id}」没有任何产物，无法用于合成`);
+    }
+    const checkOps = (ops: { item: string; delta: number }[], label: string) => {
+      const merged = new Map<string, number>();
+      for (const op of ops) {
+        if (!knownItems.has(op.item)) {
+          push(issues, 'error', 'UNKNOWN_ITEM', `配方${label}引用了未声明物品：${op.item}`);
+          continue;
+        }
+        if (!Number.isInteger(op.delta) || op.delta <= 0) {
+          push(issues, 'error', 'BAD_DELTA', `配方${label}「${op.item}」的数量必须是正整数（当前：${op.delta}）`);
+          continue;
+        }
+        merged.set(op.item, (merged.get(op.item) ?? 0) + op.delta);
+      }
+      return merged;
+    };
+    const need = checkOps(recipe.ingredients, '原料');
+    const gain = checkOps(recipe.outputs, '产物');
+    // 有界性体检：原料需求超过物品上限 → 永远备不足；产物超过上限 → 永远放不下
+    need.forEach((amount, itemId) => {
+      const def = project.items.find((i) => i.id === itemId);
+      if (def && amount > def.max) {
+        push(
+          issues,
+          'error',
+          'RECIPE_IMPOSSIBLE',
+          `配方「${recipe.id}」需要「${def.name}」×${amount}，超过其上限 ${def.max}，该配方永远无法执行`,
+        );
+      }
+    });
+    gain.forEach((amount, itemId) => {
+      const def = project.items.find((i) => i.id === itemId);
+      if (def && amount > def.max) {
+        push(
+          issues,
+          'error',
+          'RECIPE_IMPOSSIBLE',
+          `配方「${recipe.id}」产出「${def.name}」×${amount}，超过其上限 ${def.max}，该配方永远无法执行`,
+        );
+      }
+    });
+  }
+
   // 场景结构
   if (scenes.length === 0) {
     push(issues, 'error', 'NO_SCENE', '作品至少需要一个场景');
@@ -259,6 +322,17 @@ export function validateProjectShape(raw: unknown): string[] {
   };
   checkArray('items');
   checkArray('flags');
+  const recipes = checkArray('recipes');
+  recipes.forEach((r, idx) => {
+    const recipe = r as Record<string, unknown> | null;
+    if (!recipe || typeof recipe !== 'object' || typeof recipe.id !== 'string') {
+      errors.push(`第 ${idx + 1} 个配方结构非法（缺少 id）`);
+      return;
+    }
+    if (!Array.isArray(recipe.ingredients) || !Array.isArray(recipe.outputs)) {
+      errors.push(`配方 ${recipe.id} 缺少 ingredients/outputs 数组`);
+    }
+  });
   const scenes = checkArray('scenes');
   scenes.forEach((s, idx) => {
     const scene = s as Record<string, unknown> | null;

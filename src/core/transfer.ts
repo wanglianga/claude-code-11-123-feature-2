@@ -3,13 +3,24 @@
 
 import { validateProject, validateProjectShape } from './validation';
 import { uid } from './hash';
-import type { SaveSlot, StoryProject, StorySnapshot, StoryState } from './types';
+import type { CraftRecord, SaveSlot, StoryProject, StorySnapshot, StoryState } from './types';
 
 export interface ImportOutcome {
   ok: boolean;
   project?: StoryProject;
   shapeErrors: string[];
   referenceIssues: string[];
+}
+
+/**
+ * 归一化旧版本工程：合成功能上线前的工程没有 recipes 字段，
+ * 统一补为空数组，避免读取侧对 undefined 迭代而崩溃。
+ */
+export function normalizeProject(project: StoryProject): StoryProject {
+  return {
+    ...project,
+    recipes: Array.isArray(project.recipes) ? project.recipes : [],
+  };
 }
 
 export function exportProjectFile(project: StoryProject): void {
@@ -39,7 +50,7 @@ export function importProjectFromText(text: string): ImportOutcome {
   if (shapeErrors.length > 0) {
     return { ok: false, shapeErrors, referenceIssues: [] };
   }
-  const project = raw as StoryProject;
+  const project = normalizeProject(raw as StoryProject);
   // 重新生成本地 id，避免与浏览器里已有草稿主键冲突；其余内容保持原样
   project.id = uid('proj');
   const issues = validateProject(project);
@@ -48,13 +59,14 @@ export function importProjectFromText(text: string): ImportOutcome {
   return { ok: true, project, shapeErrors: [], referenceIssues };
 }
 
-/** 新建存档：绑定作品快照与完整玩家状态 */
+/** 新建存档：绑定作品快照与完整玩家状态，并冻结合成记录（含计划与配方快照） */
 export function createSave(
   snapshot: StorySnapshot,
   state: StoryState,
   history: SaveSlot['history'],
   label: string,
   nowIso: string,
+  craftRecords: CraftRecord[] = [],
 ): SaveSlot {
   return {
     format: 'branchwork-save/v1',
@@ -67,6 +79,7 @@ export function createSave(
     savedAt: nowIso,
     state: structuredClone(state),
     history: structuredClone(history),
+    craftRecords: structuredClone(craftRecords),
   };
 }
 

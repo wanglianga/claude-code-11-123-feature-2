@@ -10,7 +10,7 @@ import {
   saveDraft,
 } from './db/storage';
 import { publishProject, draftMatchesSnapshot } from './core/publish';
-import { importProjectFromText } from './core/transfer';
+import { importProjectFromText, normalizeProject } from './core/transfer';
 import { ToastProvider, useToast } from './state/toast';
 import StartScreen from './components/StartScreen';
 import EditorView from './components/EditorView';
@@ -53,9 +53,10 @@ function Workspace() {
   };
 
   const openProject = (p: StoryProject) => {
-    setProject(p);
+    const normalized = normalizeProject(p);
+    setProject(normalized);
     setTab('edit');
-    saveDraft(p).catch(() => undefined);
+    saveDraft(normalized).catch(() => undefined);
   };
 
   const newStory = () => openProject(createEmptyStory());

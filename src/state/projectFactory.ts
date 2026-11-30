@@ -5,12 +5,24 @@ import type {
   Choice,
   Condition,
   Effect,
+  Recipe,
   Scene,
   StoryProject,
 } from '../core/types';
 
 export function emptyEffect(): Effect {
   return { itemOps: [], setFlags: [], clearFlags: [] };
+}
+
+/** 新建一条空配方：作者继续填整数原料、产物与操作说明，配方号默认取下一号 */
+export function emptyRecipe(order: number): Recipe {
+  return {
+    id: uid('recipe'),
+    order,
+    instruction: '',
+    ingredients: [],
+    outputs: [],
+  };
 }
 
 export function emptyChoice(target = ''): Choice {
@@ -49,6 +61,7 @@ export function createEmptyStory(): StoryProject {
     startSceneId: first.id,
     items: [],
     flags: [],
+    recipes: [],
     initialInventory: {},
     initialFlags: [],
     scenes: [first],

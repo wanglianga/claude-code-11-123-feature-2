@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type {
+  CraftRecord,
   PlayStep,
   RouteStep,
   SaveSlot,
@@ -16,6 +17,7 @@ import { conditionToText } from '../core/condition';
 import { createSave, verifySaveBinding } from '../core/transfer';
 import { deleteSave, listSavesOfSnapshot, putSave } from '../db/storage';
 import { useToast } from '../state/toast';
+import CraftingPanel from './CraftingPanel';
 
 interface ReplayPayload {
   snapshotId: string;
@@ -45,12 +47,14 @@ export default function PlayerView({
   const [history, setHistory] = useState<PlayStep[]>([]);
   const [saves, setSaves] = useState<SaveSlot[]>([]);
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [craftRecords, setCraftRecords] = useState<CraftRecord[]>([]);
 
   // 切换快照或进入回放时重置玩家状态；玩家全程跑在快照上，与草稿隔离
   useEffect(() => {
     if (activeSnapshot) {
       setState(initialState(activeSnapshot.project));
       setHistory([]);
+      setCraftRecords([]);
       setReplayIndex(replay ? 0 : null);
     } else {
       setState(null);
@@ -116,14 +120,22 @@ export default function PlayerView({
   const restart = () => {
     setState(initialState(project));
     setHistory([]);
+    setCraftRecords([]);
     setReplayIndex(replay ? 0 : null);
   };
 
   const doSave = () => {
-    const save = createSave(activeSnapshot, state, history, `存档 ${new Date().toLocaleString()}`, new Date().toISOString());
+    const save = createSave(
+      activeSnapshot,
+      state,
+      history,
+      `存档 ${new Date().toLocaleString()}`,
+      new Date().toISOString(),
+      craftRecords,
+    );
     putSave(save)
       .then(() => listSavesOfSnapshot(activeSnapshot.snapshotId).then(setSaves))
-      .then(() => toast('进度已保存，存档绑定当前快照与完整玩家状态', 'ok'))
+      .then(() => toast('进度已保存，存档绑定当前快照、完整玩家状态与合成记录（含配方快照）', 'ok'))
       .catch((e) => toast(`存档失败：${String(e)}`, 'err'));
   };
 
@@ -134,12 +146,29 @@ export default function PlayerView({
     }
     setState(structuredClone(save.state));
     setHistory(structuredClone(save.history));
+    setCraftRecords(structuredClone(save.craftRecords ?? []));
     setReplayIndex(null);
-    toast('存档已读取', 'ok');
+    toast('存档已读取，合成记录与配方快照一并恢复', 'ok');
   };
 
   const removeSave = (saveId: string) => {
     deleteSave(saveId).then(() => listSavesOfSnapshot(activeSnapshot.snapshotId).then(setSaves));
+  };
+
+  // 合成确认：整条计划已在核心层重放通过，这里只落地最终背包并保留记录（原子性由 commitCraftPlan 保证）
+  const handleCraftCommit = (
+    inventoryAfter: Record<string, number>,
+    record: CraftRecord,
+  ) => {
+    setState((prev) => (prev ? { ...prev, inventory: structuredClone(inventoryAfter) } : prev));
+    setCraftRecords((records) => [...records, record]);
+  };
+
+  // 撤销：能否撤销已在面板内用 assessUndo 裁决；这里只负责恢复原背包并移除该记录
+  const handleCraftUndo = (recordId: string, restoredInventory: Record<string, number>) => {
+    setState((prev) => (prev ? { ...prev, inventory: structuredClone(restoredInventory) } : prev));
+    setCraftRecords((records) => records.filter((r) => r.recordId !== recordId));
+    toast('已撤销合成并恢复合成前背包', 'ok');
   };
 
   const replayStep: RouteStep | null =
@@ -192,8 +221,8 @@ export default function PlayerView({
           <label>背包</label>
           <div className="bag">
             {project.items.map((item) => (
-              <span key={item.id} className="item">
-                {item.name}：{state.inventory[item.id] ?? 0} / {item.max}
+              <span key={item.id} className="item" data-testid={`bag-${item.id}`}>
+                {item.name}：{state.inventory[item.id] ?? 0} / {item.max}{item.rare ? ' ★稀有' : ''}
               </span>
             ))}
             {project.items.length === 0 && <span className="muted">本作品没有物品</span>}
@@ -241,6 +270,14 @@ export default function PlayerView({
             <div className="pill ok" style={{ marginTop: 8 }}>路线回放完毕，已到达验证的目标结局。</div>
           )}
         </div>
+
+        <CraftingPanel
+          project={project}
+          state={state}
+          craftRecords={craftRecords}
+          onCommit={handleCraftCommit}
+          onUndo={handleCraftUndo}
+        />
 
         {history.length > 0 && (
           <div className="card">
